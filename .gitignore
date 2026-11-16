@@ -44,3 +44,8 @@ secrets/
 *.pyc
 __pycache__/
 tmp*
+
+# OS and agent artifacts
+.DS_Store
+**/.DS_Store
+.serena/
