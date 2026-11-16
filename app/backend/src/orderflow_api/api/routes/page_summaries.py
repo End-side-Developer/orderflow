@@ -14,7 +14,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from orderflow_api.api.document_persistence import get_persisted_document
-from orderflow_api.api.dependencies.auth import require_permission
+from orderflow_api.api.dependencies.auth import require_case_read, require_permission
 from orderflow_api.api.page_summary_engine import PageSummaryExtractor
 from orderflow_api.core.config import settings
 from orderflow_api.core.auth.permissions import Permission
@@ -38,7 +38,7 @@ router = APIRouter(tags=["page_summaries"])
 async def list_page_summaries_route(
     document_id: UUID,
     request: Request = None,
-    _user=Depends(require_permission(Permission.CASE_READ)),
+    _user=Depends(require_case_read),
 ) -> PageSummariesEnvelope:
     """
     GET /api/v1/summaries/{document_id}

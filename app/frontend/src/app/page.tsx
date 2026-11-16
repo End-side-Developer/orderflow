@@ -20,6 +20,8 @@ import {
   type WorkbenchDocumentCard,
   type WorkbenchOverviewData,
 } from "@/lib/api/client";
+import { isPermissionError, userHasPermission } from "@/lib/auth/permissions";
+import { useAuthStore } from "@/lib/auth/store";
 
 type LoadState = "idle" | "loading" | "ready" | "error";
 
@@ -51,6 +53,12 @@ function formatAction(action: string): string {
 }
 
 export default function OverviewPage() {
+  const user = useAuthStore((s) => s.user);
+  // Anonymous (demo mode) visitors keep the full page; signed-in users only
+  // see the parts their permissions allow.
+  const canReadCases = !user || userHasPermission(user, "case_read");
+  const canUpload = !user || userHasPermission(user, "document_upload");
+
   const [state, setState] = useState<LoadState>("idle");
   const [health, setHealth] = useState<HealthPayload | null>(null);
   const [overview, setOverview] = useState<WorkbenchOverviewData | null>(null);
@@ -59,8 +67,15 @@ export default function OverviewPage() {
   useEffect(() => {
     let cancelled = false;
     async function load(): Promise<void> {
-      setState("loading");
       setErrorText(null);
+      if (!canReadCases) {
+        setState("idle");
+        setOverview(null);
+        const healthResult = await getApiHealth();
+        if (!cancelled && healthResult.ok) setHealth(healthResult.data);
+        return;
+      }
+      setState("loading");
       const [healthResult, overviewResult] = await Promise.all([
         getApiHealth(),
         getWorkbenchOverview(),
@@ -68,9 +83,13 @@ export default function OverviewPage() {
       if (cancelled) return;
       if (healthResult.ok) setHealth(healthResult.data);
       if (!overviewResult.ok) {
+        setOverview(null);
+        if (isPermissionError(overviewResult.error.code)) {
+          setState("idle");
+          return;
+        }
         setState("error");
         setErrorText(overviewResult.error.message);
-        setOverview(null);
         return;
       }
       setOverview(overviewResult.data);
@@ -80,7 +99,7 @@ export default function OverviewPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [canReadCases]);
 
   const priorityDocuments = useMemo(() => overview?.documents.slice(0, 5) ?? [], [overview]);
   const recentActivity = useMemo(() => overview?.recent_activity.slice(0, 8) ?? [], [overview]);
@@ -92,14 +111,14 @@ export default function OverviewPage() {
         title="Judgment-to-action workflow at a glance"
         subtitle="OrderFlow turns court judgments into a verifiable execution queue. Intake, analyze, verify, escalate."
         actions={
-          <>
+          canUpload ? (
             <Button asChild>
               <Link href="/upload">
                 <Plus />
                 Start intake
               </Link>
             </Button>
-          </>
+          ) : null
         }
       />
 

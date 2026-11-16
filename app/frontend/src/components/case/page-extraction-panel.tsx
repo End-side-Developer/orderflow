@@ -28,6 +28,8 @@ type PageExtractionPanelProps = {
   progress: ExtractionJobStatusData | null;
   isPolling?: boolean;
   isLoading?: boolean;
+  // Hides intake/summary actions for viewers without extraction_run (clients).
+  readOnly?: boolean;
 };
 
 export function PageExtractionPanel({
@@ -35,6 +37,7 @@ export function PageExtractionPanel({
   progress,
   isPolling = false,
   isLoading = false,
+  readOnly = false,
 }: PageExtractionPanelProps) {
   const [isStarting, setIsStarting] = useState(false);
   const [isContinuing, setIsContinuing] = useState(false);
@@ -328,33 +331,35 @@ export function PageExtractionPanel({
       </div>
 
       {/* Footer actions */}
-      <div className="flex shrink-0 flex-wrap items-center gap-3 border-t border-border pt-4">
-        <Button
-          size="sm"
-          type="button"
-          variant="outline"
-          onClick={() => void handleStartIntake(true)}
-          disabled={isStarting || (canContinue && !failureReason)}
-        >
-          <RefreshCw className={`mr-2 h-4 w-4 ${isStarting ? "animate-spin" : ""}`} />
-          {failureReason ? "Retry intake" : "Refresh intake"}
-        </Button>
-        <Button
-          size="sm"
-          type="button"
-          variant="good"
-          className="ml-auto"
-          onClick={() => void handleContinueToSummary()}
-          disabled={!canContinue || isContinuing}
-        >
-          {isContinuing ? (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          ) : (
-            <ArrowRight className="mr-2 h-4 w-4" />
-          )}
-          Continue to Summary
-        </Button>
-      </div>
+      {!readOnly && (
+        <div className="flex shrink-0 flex-wrap items-center gap-3 border-t border-border pt-4">
+          <Button
+            size="sm"
+            type="button"
+            variant="outline"
+            onClick={() => void handleStartIntake(true)}
+            disabled={isStarting || (canContinue && !failureReason)}
+          >
+            <RefreshCw className={`mr-2 h-4 w-4 ${isStarting ? "animate-spin" : ""}`} />
+            {failureReason ? "Retry intake" : "Refresh intake"}
+          </Button>
+          <Button
+            size="sm"
+            type="button"
+            variant="good"
+            className="ml-auto"
+            onClick={() => void handleContinueToSummary()}
+            disabled={!canContinue || isContinuing}
+          >
+            {isContinuing ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <ArrowRight className="mr-2 h-4 w-4" />
+            )}
+            Continue to Summary
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

@@ -16,7 +16,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from orderflow_api.api.dependencies.auth import audit_actor_from_request, require_permission
+from orderflow_api.api.dependencies.auth import (
+    audit_actor_from_request,
+    require_case_read,
+    require_permission,
+)
 from orderflow_api.api.document_summary_persistence import get_document_summary
 from orderflow_api.api.extraction_persistence import (
     get_persisted_obligation_by_id,
@@ -132,7 +136,7 @@ async def start_case_intake_route(
 async def get_case_intake_status_route(
     document_id: UUID,
     request: Request = None,
-    _user=Depends(require_permission(Permission.CASE_READ)),
+    _user=Depends(require_case_read),
 ) -> dict[str, object]:
     request_id = getattr(request.state, "request_id", None) if request else None
 
@@ -150,7 +154,7 @@ async def get_case_intake_status_route(
 )
 async def stream_case_intake_events_route(
     document_id: UUID,
-    _user=Depends(require_permission(Permission.CASE_READ)),
+    _user=Depends(require_case_read),
 ) -> StreamingResponse:
     try:
         get_job_status(document_id)
@@ -238,7 +242,7 @@ async def generate_case_summary_route(
 async def get_case_summary_route(
     document_id: UUID,
     request: Request = None,
-    _user=Depends(require_permission(Permission.CASE_READ)),
+    _user=Depends(require_case_read),
 ) -> dict[str, object]:
     request_id = getattr(request.state, "request_id", None) if request else None
     summary = get_document_summary(document_id)
@@ -286,7 +290,7 @@ async def generate_case_action_plan_route(
 async def get_case_action_plan_route(
     document_id: UUID,
     request: Request = None,
-    _user=Depends(require_permission(Permission.CASE_READ)),
+    _user=Depends(require_case_read),
 ) -> dict[str, object]:
     request_id = getattr(request.state, "request_id", None) if request else None
     items = [
@@ -492,7 +496,7 @@ async def get_case_dashboard_route(
     court: str | None = None,
     responsible_authority: str | None = None,
     request: Request = None,
-    _user=Depends(require_permission(Permission.CASE_READ)),
+    _user=Depends(require_case_read),
 ) -> dict[str, object]:
     request_id = getattr(request.state, "request_id", None) if request else None
 

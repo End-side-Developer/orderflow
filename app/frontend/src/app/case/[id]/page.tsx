@@ -14,7 +14,10 @@ import { SummaryPanel } from "../../../components/case/summary-panel";
 import { ActionPlanPanel } from "../../../components/case/action-plan-panel";
 import { ReviewPanel } from "../../../components/case/review-panel";
 import { DashboardPanel } from "../../../components/case/dashboard-panel";
+import { CaseClientsDialog } from "../../../components/case/case-clients-dialog";
 import { PdfViewer } from "../../../components/pdf-viewer";
+import { useAuthStore } from "../../../lib/auth/store";
+import { isPermissionError, userHasPermission } from "../../../lib/auth/permissions";
 import { Button } from "../../../components/ui/button";
 import {
   Dialog,
@@ -35,10 +38,12 @@ export default function CaseWizardPage({ params }: { params: Promise<{ id: strin
   const router = useRouter();
   const { id } = use(params);
   const documentId = decodeURIComponent(id);
+  const user = useAuthStore((s) => s.user);
 
   const [document, setDocument] = useState<DocumentRecord | null>(null);
   const [docLoading, setDocLoading] = useState(true);
   const [docError, setDocError] = useState<string | null>(null);
+  const [forbidden, setForbidden] = useState(false);
   const [pdfPage, setPdfPage] = useState(1);
   const [activeVisualRefs, setActiveVisualRefs] = useState<CitationVisualRef[]>([]);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -99,6 +104,10 @@ export default function CaseWizardPage({ params }: { params: Promise<{ id: strin
       .then((res) => {
         if (res.ok) {
           setDocument(res.data);
+        } else if (isPermissionError(res.error.code)) {
+          // Not this user's case: leave quietly instead of showing the error.
+          setForbidden(true);
+          router.replace("/dashboard");
         } else {
           setDocError(res.error.message || "Failed to load document");
         }
@@ -109,7 +118,7 @@ export default function CaseWizardPage({ params }: { params: Promise<{ id: strin
       .finally(() => {
         setDocLoading(false);
       });
-  }, [documentId]);
+  }, [documentId, router]);
 
   useEffect(() => {
     if (jobStage) {
@@ -143,6 +152,28 @@ export default function CaseWizardPage({ params }: { params: Promise<{ id: strin
     setActiveStage(stage);
   };
 
+  // Clients (citizens) get a read-only view of the case.
+  const canRunAi = userHasPermission(user, "extraction_run");
+  const canReview = userHasPermission(user, "obligation_write");
+  const canDelete = userHasPermission(user, "document_upload");
+  const canManageClients =
+    userHasPermission(user, "case_client_manage") &&
+    Boolean(user && document?.created_by_user_id === user.id);
+
+  if (forbidden) return null;
+
+  // Wait for the document before surfacing progress errors, so a case the
+  // user can't open redirects instead of flashing a permission error.
+  if (docLoading) {
+    return (
+      <div className="flex h-full flex-col bg-muted">
+        <div className="flex flex-1 items-center justify-center">
+          <div className="animate-pulse text-muted-foreground">Loading case data...</div>
+        </div>
+      </div>
+    );
+  }
+
   if (docError || progressError) {
     return (
       <div className="flex h-full flex-col bg-muted">
@@ -162,16 +193,6 @@ export default function CaseWizardPage({ params }: { params: Promise<{ id: strin
     );
   }
 
-  if (docLoading) {
-    return (
-      <div className="flex h-full flex-col bg-muted">
-        <div className="flex flex-1 items-center justify-center">
-          <div className="animate-pulse text-muted-foreground">Loading case data...</div>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="flex min-h-[calc(100vh-9rem)] w-full flex-col gap-4 overflow-hidden">
       <div className="flex items-start gap-3">
@@ -183,18 +204,22 @@ export default function CaseWizardPage({ params }: { params: Promise<{ id: strin
           />
         </div>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            setDeleteError(null);
-            setDeleteOpen(true);
-          }}
-          className="shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
-        >
-          <Trash2 className="mr-1 h-4 w-4" />
-          Delete case
-        </Button>
+        {canManageClients && <CaseClientsDialog documentId={documentId} />}
+
+        {canDelete && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setDeleteError(null);
+              setDeleteOpen(true);
+            }}
+            className="shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
+          >
+            <Trash2 className="mr-1 h-4 w-4" />
+            Delete case
+          </Button>
+        )}
       </div>
 
       <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
@@ -246,6 +271,7 @@ export default function CaseWizardPage({ params }: { params: Promise<{ id: strin
               progress={progress}
               isPolling={isPolling}
               isLoading={progressLoading}
+              readOnly={!canRunAi}
             />
           )}
 
@@ -253,6 +279,7 @@ export default function CaseWizardPage({ params }: { params: Promise<{ id: strin
             <SummaryPanel
               key={`summary:${progressRefreshKey}`}
               documentId={documentId}
+              readOnly={!canRunAi}
             />
           )}
 
@@ -273,6 +300,7 @@ export default function CaseWizardPage({ params }: { params: Promise<{ id: strin
                 setActiveVisualRefs(visualRefs);
               }}
               onProceedToDashboard={() => setActiveStage("dashboard")}
+              readOnly={!canReview}
             />
           )}
 

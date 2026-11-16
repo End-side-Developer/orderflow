@@ -48,6 +48,7 @@ class TokenPayload(BaseModel):
 class LoginData(TokenPayload):
     user: UserRecord
     advocate_profile: AdvocateProfileRecord | None = None
+    permissions: list[str] = Field(default_factory=list)
 
 
 class LoginEnvelope(SuccessResponse):
@@ -57,6 +58,7 @@ class LoginEnvelope(SuccessResponse):
 class RefreshData(TokenPayload):
     user: UserRecord
     advocate_profile: AdvocateProfileRecord | None = None
+    permissions: list[str] = Field(default_factory=list)
 
 
 class RefreshEnvelope(SuccessResponse):
@@ -66,6 +68,7 @@ class RefreshEnvelope(SuccessResponse):
 class MeData(BaseModel):
     user: UserRecord
     advocate_profile: AdvocateProfileRecord | None = None
+    permissions: list[str] = Field(default_factory=list)
 
 
 class MeEnvelope(SuccessResponse):

@@ -30,6 +30,7 @@ DOCUMENTS_TABLE = sa.Table(
     sa.Column("auto_detected_language", sa.String(length=8), nullable=True),
     sa.Column("language_confidence", sa.Numeric(5, 4), nullable=False),
     sa.Column("translated_text_stored", sa.Boolean(), nullable=False),
+    sa.Column("created_by_user_id", postgresql.UUID(as_uuid=True), nullable=True),
     sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
     sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
 )
@@ -40,6 +41,7 @@ def persist_uploaded_document(
     source_file_type: str | None,
     payload: bytes,
     metadata: dict[str, object] | None,
+    created_by_user_id: UUID | None = None,
 ) -> DocumentRecord:
     document_id = uuid4()
     safe_file_name = _sanitize_file_name(source_file_name)
@@ -85,6 +87,7 @@ def persist_uploaded_document(
         "auto_detected_language": auto_detected_language,
         "language_confidence": language_confidence,
         "translated_text_stored": translated_text_stored,
+        "created_by_user_id": created_by_user_id,
         "created_at": now,
         "updated_at": now,
     }
@@ -121,6 +124,7 @@ def get_persisted_document(document_id: UUID) -> DocumentRecord | None:
         ),
         language_confidence=float(row.get("language_confidence") or 1.0),
         translated_text_stored=bool(row.get("translated_text_stored") or False),
+        created_by_user_id=row.get("created_by_user_id"),
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
@@ -212,6 +216,7 @@ def list_all_persisted_documents() -> list[DocumentRecord]:
             ),
             language_confidence=float(row.get("language_confidence") or 1.0),
             translated_text_stored=bool(row.get("translated_text_stored") or False),
+            created_by_user_id=row.get("created_by_user_id"),
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
@@ -247,6 +252,7 @@ def find_document_by_checksum(checksum_sha256: str) -> DocumentRecord | None:
         ),
         language_confidence=float(row.get("language_confidence") or 1.0),
         translated_text_stored=bool(row.get("translated_text_stored") or False),
+        created_by_user_id=row.get("created_by_user_id"),
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )

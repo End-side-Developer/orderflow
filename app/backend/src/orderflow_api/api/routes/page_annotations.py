@@ -13,7 +13,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from orderflow_api.api.dependencies.auth import require_permission
+from orderflow_api.api.dependencies.auth import require_case_read, require_permission
 from orderflow_api.core.auth.permissions import Permission
 from orderflow_api.api.page_annotation_persistence import (
     create_annotation,
@@ -40,7 +40,7 @@ async def list_annotations_route(
     document_id: UUID,
     page_number: int | None = Query(default=None),
     request: Request = None,
-    _user=Depends(require_permission(Permission.CASE_READ)),
+    _user=Depends(require_case_read),
 ) -> PageAnnotationsEnvelope:
     """
     GET /api/v1/annotations/{document_id}

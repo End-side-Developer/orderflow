@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
-from orderflow_api.api.dependencies.auth import require_permission
+from orderflow_api.api.dependencies.auth import require_case_read, require_permission
 from orderflow_api.api.document_persistence import (
     get_persisted_document,
     set_document_workflow_run_id,
@@ -53,7 +53,7 @@ async def get_workflow_run_route(
 async def get_intake_workflow_status_route(
     request: Request,
     document_id: UUID = Query(...),
-    _user=Depends(require_permission(Permission.CASE_READ)),
+    _user=Depends(require_case_read),
 ) -> dict[str, object]:
     document = get_persisted_document(document_id)
     if document is None:

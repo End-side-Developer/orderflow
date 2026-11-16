@@ -16,6 +16,7 @@ from orderflow_api.schemas.advocates import (
     Availability,
     ContactPreferences,
 )
+from orderflow_api.schemas.case_clients import CaseClientRecord
 from orderflow_api.schemas.users import UserRecord
 
 
@@ -89,6 +90,7 @@ ADVOCATE_PROFILES_TABLE = sa.Table(
     sa.Column("consultation_fee_max_inr", sa.Integer(), nullable=True),
     sa.Column("availability", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
     sa.Column("contact_preferences", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+    sa.Column("office_address", sa.Text(), nullable=True),
     sa.Column("verification_status", sa.String(length=32), nullable=False),
     sa.Column("verified_at", sa.DateTime(timezone=True), nullable=True),
     sa.Column("verified_by_user_id", postgresql.UUID(as_uuid=True), nullable=True),
@@ -122,6 +124,16 @@ CASE_ADVOCATES_TABLE = sa.Table(
     sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
     sa.Column("verified_at", sa.DateTime(timezone=True), nullable=True),
     sa.Column("verified_by_user_id", postgresql.UUID(as_uuid=True), nullable=True),
+)
+
+CASE_CLIENTS_TABLE = sa.Table(
+    "case_clients",
+    _METADATA,
+    sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True, nullable=False),
+    sa.Column("document_id", postgresql.UUID(as_uuid=True), nullable=False),
+    sa.Column("citizen_user_id", postgresql.UUID(as_uuid=True), nullable=False),
+    sa.Column("added_by_user_id", postgresql.UUID(as_uuid=True), nullable=True),
+    sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
 )
 
 
@@ -382,6 +394,7 @@ def insert_advocate_profile(
     consultation_fee_max_inr: int | None,
     availability: dict[str, Any],
     contact_preferences: dict[str, Any],
+    office_address: str | None = None,
 ) -> None:
     now = _now()
     row = {
@@ -400,6 +413,7 @@ def insert_advocate_profile(
         "consultation_fee_max_inr": consultation_fee_max_inr,
         "availability": availability,
         "contact_preferences": contact_preferences,
+        "office_address": office_address,
         "verification_status": "pending",
         "verified_at": None,
         "verified_by_user_id": None,
@@ -432,6 +446,7 @@ def update_advocate_profile(
     availability: dict[str, Any] | None = None,
     contact_preferences: dict[str, Any] | None = None,
     registration_number: str | None = None,
+    office_address: str | None = None,
 ) -> AdvocateProfileRecord | None:
     values: dict[str, Any] = {}
     for key, val in {
@@ -448,6 +463,7 @@ def update_advocate_profile(
         "availability": availability,
         "contact_preferences": contact_preferences,
         "registration_number": registration_number,
+        "office_address": office_address,
     }.items():
         if val is not None:
             values[key] = val
@@ -517,6 +533,8 @@ def get_advocate_profile(user_id: UUID) -> AdvocateProfileRecord | None:
         sa.select(
             ADVOCATE_PROFILES_TABLE,
             USERS_TABLE.c.full_name.label("full_name"),
+            USERS_TABLE.c.email.label("email"),
+            USERS_TABLE.c.phone.label("phone"),
         )
         .select_from(join)
         .where(ADVOCATE_PROFILES_TABLE.c.user_id == user_id)
@@ -871,6 +889,94 @@ def get_advocate_case_link(
     return _to_case_link_record(row) if row is not None else None
 
 
+def _case_clients_select() -> sa.Select:
+    return sa.select(
+        CASE_CLIENTS_TABLE.c.document_id,
+        CASE_CLIENTS_TABLE.c.citizen_user_id,
+        CASE_CLIENTS_TABLE.c.added_by_user_id,
+        CASE_CLIENTS_TABLE.c.created_at,
+        USERS_TABLE.c.full_name,
+        USERS_TABLE.c.email,
+        USERS_TABLE.c.phone,
+    ).select_from(
+        CASE_CLIENTS_TABLE.join(
+            USERS_TABLE,
+            USERS_TABLE.c.id == CASE_CLIENTS_TABLE.c.citizen_user_id,
+        )
+    )
+
+
+def add_case_client(
+    *,
+    document_id: UUID,
+    citizen_user_id: UUID,
+    added_by_user_id: UUID,
+) -> CaseClientRecord:
+    """Idempotent: re-adding an existing client returns the existing link."""
+    with get_engine().begin() as connection:
+        connection.execute(
+            postgresql.insert(CASE_CLIENTS_TABLE)
+            .values(
+                id=uuid4(),
+                document_id=document_id,
+                citizen_user_id=citizen_user_id,
+                added_by_user_id=added_by_user_id,
+                created_at=_now(),
+            )
+            .on_conflict_do_nothing(index_elements=["document_id", "citizen_user_id"])
+        )
+        row = (
+            connection.execute(
+                _case_clients_select().where(
+                    CASE_CLIENTS_TABLE.c.document_id == document_id,
+                    CASE_CLIENTS_TABLE.c.citizen_user_id == citizen_user_id,
+                )
+            )
+            .mappings()
+            .one()
+        )
+    return CaseClientRecord(**row)
+
+
+def remove_case_client(*, document_id: UUID, citizen_user_id: UUID) -> bool:
+    with get_engine().begin() as connection:
+        result = connection.execute(
+            sa.delete(CASE_CLIENTS_TABLE).where(
+                CASE_CLIENTS_TABLE.c.document_id == document_id,
+                CASE_CLIENTS_TABLE.c.citizen_user_id == citizen_user_id,
+            )
+        )
+    return result.rowcount > 0
+
+
+def list_case_clients(document_id: UUID) -> list[CaseClientRecord]:
+    statement = (
+        _case_clients_select()
+        .where(CASE_CLIENTS_TABLE.c.document_id == document_id)
+        .order_by(CASE_CLIENTS_TABLE.c.created_at)
+    )
+    with get_engine().connect() as connection:
+        rows = connection.execute(statement).mappings().all()
+    return [CaseClientRecord(**row) for row in rows]
+
+
+def is_case_client(*, document_id: UUID, citizen_user_id: UUID) -> bool:
+    statement = sa.select(sa.literal(True)).where(
+        CASE_CLIENTS_TABLE.c.document_id == document_id,
+        CASE_CLIENTS_TABLE.c.citizen_user_id == citizen_user_id,
+    )
+    with get_engine().connect() as connection:
+        return connection.execute(statement).first() is not None
+
+
+def list_client_document_ids(citizen_user_id: UUID) -> list[UUID]:
+    statement = sa.select(CASE_CLIENTS_TABLE.c.document_id).where(
+        CASE_CLIENTS_TABLE.c.citizen_user_id == citizen_user_id
+    )
+    with get_engine().connect() as connection:
+        return list(connection.execute(statement).scalars().all())
+
+
 # ------------- mappers -----------------------------------------------------
 
 
@@ -915,6 +1021,9 @@ def _to_advocate_record(row: RowMapping) -> AdvocateProfileRecord:
         consultation_fee_max_inr=row["consultation_fee_max_inr"],
         availability=Availability(**(row["availability"] or {})),
         contact_preferences=ContactPreferences(**(row["contact_preferences"] or {})),
+        office_address=row["office_address"],
+        email=row["email"],
+        phone=row["phone"],
         verification_status=row["verification_status"],
         verified_at=row["verified_at"],
         verified_by_user_id=row["verified_by_user_id"],

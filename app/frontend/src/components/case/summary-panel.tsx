@@ -43,6 +43,8 @@ import {
 
 type SummaryPanelProps = {
   documentId: string;
+  // Hides AI regenerate/action-plan actions for viewers without extraction_run.
+  readOnly?: boolean;
 };
 
 const CaseIncidenceMap = dynamic(
@@ -53,7 +55,7 @@ const CaseIncidenceMap = dynamic(
   },
 );
 
-export function SummaryPanel({ documentId }: SummaryPanelProps) {
+export function SummaryPanel({ documentId, readOnly = false }: SummaryPanelProps) {
   const [summary, setSummary] = useState<CaseDocumentSummaryData | null>(null);
   const [pageSummaries, setPageSummaries] = useState<PageSummaryRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -350,36 +352,40 @@ export function SummaryPanel({ documentId }: SummaryPanelProps) {
             <RefreshCw className="mr-2 h-4 w-4" />
             Refresh summary
           </Button>
-          <Button
-            size="sm"
-            type="button"
-            variant="outline"
-            onClick={() => void handleRegenerateSummary()}
-            disabled={isRegenerating}
-            title="Re-run AI extraction from scratch, bypassing the cached result"
-          >
-            {isRegenerating ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <RefreshCw className="mr-2 h-4 w-4" />
-            )}
-            Re-generate summary
-          </Button>
-          <Button
-            size="sm"
-            type="button"
-            variant="good"
-            className="ml-auto"
-            onClick={() => void handleGenerateActionPlan()}
-            disabled={isGeneratingActionPlan}
-          >
-            {isGeneratingActionPlan ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <ArrowRight className="mr-2 h-4 w-4" />
-            )}
-            Generate Action Plan
-          </Button>
+          {!readOnly && (
+            <>
+              <Button
+                size="sm"
+                type="button"
+                variant="outline"
+                onClick={() => void handleRegenerateSummary()}
+                disabled={isRegenerating}
+                title="Re-run AI extraction from scratch, bypassing the cached result"
+              >
+                {isRegenerating ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="mr-2 h-4 w-4" />
+                )}
+                Re-generate summary
+              </Button>
+              <Button
+                size="sm"
+                type="button"
+                variant="good"
+                className="ml-auto"
+                onClick={() => void handleGenerateActionPlan()}
+                disabled={isGeneratingActionPlan}
+              >
+                {isGeneratingActionPlan ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <ArrowRight className="mr-2 h-4 w-4" />
+                )}
+                Generate Action Plan
+              </Button>
+            </>
+          )}
         </div>
       </div>
     </div>

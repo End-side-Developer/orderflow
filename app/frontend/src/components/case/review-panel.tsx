@@ -46,6 +46,8 @@ type ReviewPanelProps = {
   documentId: string;
   onNavigateToPage?: (pageNumber: number, visualRefs?: CitationVisualRef[]) => void;
   onProceedToDashboard?: () => void;
+  // Hides review decisions and finalize for viewers without obligation_write.
+  readOnly?: boolean;
 };
 
 type ActiveReviewForm =
@@ -59,6 +61,7 @@ export function ReviewPanel({
   documentId,
   onNavigateToPage,
   onProceedToDashboard,
+  readOnly = false,
 }: ReviewPanelProps) {
   const [actionPlan, setActionPlan] = useState<CaseActionPlanData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -366,24 +369,26 @@ export function ReviewPanel({
         ) : null}
 
         {/* Reviewer inputs */}
-        <div className="rounded-md border border-border p-4">
-          <div className="mb-3 flex items-center gap-2">
-            <UserRound className="h-4 w-4 text-muted-foreground" />
-            <h3 className="text-sm font-semibold text-foreground">Reviewer</h3>
+        {!readOnly && (
+          <div className="rounded-md border border-border p-4">
+            <div className="mb-3 flex items-center gap-2">
+              <UserRound className="h-4 w-4 text-muted-foreground" />
+              <h3 className="text-sm font-semibold text-foreground">Reviewer</h3>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Input
+                value={reviewerName}
+                onChange={(e) => setReviewerName(e.target.value)}
+                placeholder="Reviewer name"
+              />
+              <Input
+                value={comments}
+                onChange={(e) => setComments(e.target.value)}
+                placeholder="Optional comment for the next decision"
+              />
+            </div>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Input
-              value={reviewerName}
-              onChange={(e) => setReviewerName(e.target.value)}
-              placeholder="Reviewer name"
-            />
-            <Input
-              value={comments}
-              onChange={(e) => setComments(e.target.value)}
-              placeholder="Optional comment for the next decision"
-            />
-          </div>
-        </div>
+        )}
 
         {/* Review items */}
         {items.length === 0 ? (
@@ -416,6 +421,7 @@ export function ReviewPanel({
                 onSubmitEdit={() => void submitReviewDecision(item, "edit")}
                 onSubmitReject={() => void submitReviewDecision(item, "reject")}
                 onOpenRegeneration={() => openRegenerationModal(item)}
+                readOnly={readOnly}
               />
             ))}
           </div>
@@ -440,21 +446,23 @@ export function ReviewPanel({
             <RefreshCw className="mr-2 h-4 w-4" />
             Refresh review queue
           </Button>
-          <Button
-            size="sm"
-            type="button"
-            variant={canProceedToDashboard ? "good" : "outline"}
-            className="ml-auto"
-            onClick={() => void handleFinalizeAndProceed()}
-            disabled={!canProceedToDashboard || isFinalizing}
-          >
-            {isFinalizing ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <ArrowRight className="mr-2 h-4 w-4" />
-            )}
-            {isFinalizing ? "Finalizing..." : "Finalize case and open dashboard"}
-          </Button>
+          {!readOnly && (
+            <Button
+              size="sm"
+              type="button"
+              variant={canProceedToDashboard ? "good" : "outline"}
+              className="ml-auto"
+              onClick={() => void handleFinalizeAndProceed()}
+              disabled={!canProceedToDashboard || isFinalizing}
+            >
+              {isFinalizing ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <ArrowRight className="mr-2 h-4 w-4" />
+              )}
+              {isFinalizing ? "Finalizing..." : "Finalize case and open dashboard"}
+            </Button>
+          )}
         </div>
       </div>
     </div>
@@ -481,6 +489,7 @@ function ReviewItemCard({
   onSubmitEdit,
   onSubmitReject,
   onOpenRegeneration,
+  readOnly,
 }: {
   item: ObligationRecord;
   index: number;
@@ -501,6 +510,7 @@ function ReviewItemCard({
   onSubmitEdit: () => void;
   onSubmitReject: () => void;
   onOpenRegeneration: () => void;
+  readOnly: boolean;
 }) {
   const [localOpen, setLocalOpen] = useState(false);
   const activeKind = activeForm?.itemId === item.id ? activeForm.kind : null;
@@ -553,7 +563,11 @@ function ReviewItemCard({
           className="flex shrink-0 flex-wrap gap-1.5 pl-2 border-l border-border"
           onClick={(e) => e.stopPropagation()}
         >
-          {!isApproved && !isRejected ? (
+          {readOnly && !isApproved && !isRejected ? (
+            <Badge variant="muted" className="py-1">
+              {formatMachineLabel(item.action_plan_stage)}
+            </Badge>
+          ) : !isApproved && !isRejected ? (
             <>
               <Button
                 type="button"

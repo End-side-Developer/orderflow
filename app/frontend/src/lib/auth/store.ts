@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
-import type { UserRole } from "./permissions";
+import type { Permission, UserRole } from "./permissions";
 
 export type UserSummary = {
   id: string;
@@ -9,6 +9,8 @@ export type UserSummary = {
   full_name: string | null;
   role: UserRole;
   status: string;
+  // Server-computed (role narrowed by account state); see userHasPermission.
+  permissions?: Permission[];
 };
 
 type AuthStatus = "loading" | "authed" | "anon";
@@ -42,10 +44,12 @@ async function callRefresh(): Promise<{ token: string; user: UserSummary } | nul
       credentials: "include",
     });
     if (!res.ok) return null;
-    const body = (await res.json()) as { data?: { access_token?: string; user?: UserSummary } };
+    const body = (await res.json()) as {
+      data?: { access_token?: string; user?: UserSummary; permissions?: Permission[] };
+    };
     const token = body?.data?.access_token;
     const user = body?.data?.user;
-    if (token && user) return { token, user };
+    if (token && user) return { token, user: { ...user, permissions: body.data?.permissions } };
   } catch {
     // network error
   }

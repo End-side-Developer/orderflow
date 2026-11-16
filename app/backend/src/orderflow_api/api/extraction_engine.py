@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 import importlib
+from itertools import islice
 from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
@@ -130,6 +131,28 @@ def decode_document_text(
         )
 
     return _normalize_document_text(text)
+
+
+def sample_document_text(
+    payload: bytes,
+    content_type: str | None,
+    source_file_name: str | None = None,
+    max_pages: int = 3,
+) -> str | None:
+    """Return a quick text sample (e.g. for language detection) without Docling or OCR.
+
+    PDFs use only the embedded text of the first ``max_pages`` pages, so a scanned
+    PDF with no text layer returns None instead of blocking for OCR.
+    """
+    if _is_pdf_document((content_type or "").lower(), source_file_name):
+        return _decode_pdf_with_pypdf(payload, max_pages=max_pages) or (
+            _extract_binary_printable_text(payload)
+        )
+
+    try:
+        return decode_document_text(payload, content_type, source_file_name)
+    except ValueError:
+        return None
 
 
 def segment_clauses(raw_text: str, document_id: UUID) -> list[ParsedClause]:
@@ -466,7 +489,7 @@ def _coerce_docling_text_by_page(result: object) -> str | None:
     return joined if joined.strip() else None
 
 
-def _decode_pdf_with_pypdf(payload: bytes) -> str | None:
+def _decode_pdf_with_pypdf(payload: bytes, max_pages: int | None = None) -> str | None:
     try:
         from io import BytesIO
 
@@ -480,7 +503,7 @@ def _decode_pdf_with_pypdf(payload: bytes) -> str | None:
         return None
 
     pages: list[str] = []
-    for page in reader.pages:
+    for page in islice(reader.pages, max_pages):
         try:
             extracted = page.extract_text() or ""
         except Exception:

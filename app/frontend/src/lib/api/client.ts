@@ -1,3 +1,5 @@
+import type { Permission } from "@/lib/auth/permissions";
+
 export type ApiSuccess<T> = {
   ok: true;
   message: string;
@@ -53,6 +55,7 @@ export type DocumentRecord = {
   auto_detected_language: string | null;
   language_confidence: number;
   translated_text_stored: boolean;
+  created_by_user_id?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -1965,6 +1968,7 @@ export type LoginData = {
   token_type: string;
   expires_in: number;
   user: AuthUserRecord;
+  permissions?: Permission[];
 };
 
 export async function registerUser(payload: RegisterRequest): Promise<ApiResult<RegisterData>> {
@@ -1986,8 +1990,30 @@ export async function logoutUser(): Promise<ApiResult<{ message: string }>> {
   });
 }
 
-export async function getMe(): Promise<ApiResult<AuthUserRecord>> {
-  return apiGet<AuthUserRecord>("/auth/me");
+export type MeData = {
+  user: AuthUserRecord;
+  // The caller's own advocate profile (unmasked contact details), if any.
+  advocate_profile: AdvocateDirectoryItem | null;
+  permissions: Permission[];
+};
+
+export async function getMe(): Promise<ApiResult<MeData>> {
+  const result = await apiGet<{
+    user: AuthUserRecord;
+    advocate_profile?: unknown;
+    permissions?: Permission[];
+  }>("/auth/me");
+  if (!result.ok) return result;
+  return {
+    ...result,
+    data: {
+      user: result.data.user,
+      advocate_profile: result.data.advocate_profile
+        ? normalizeAdvocateItem(result.data.advocate_profile)
+        : null,
+      permissions: result.data.permissions ?? [],
+    },
+  };
 }
 
 export async function changePassword(
@@ -2034,9 +2060,31 @@ export type AdvocateProfile = {
   ratings_count: number;
   consultation_fee_min_inr: number | null;
   consultation_fee_max_inr: number | null;
+  office_address: string | null;
+  education: AdvocateEducation[];
+  availability: AdvocateAvailability;
+  notable_cases: AdvocateNotableCase[];
+  contact_preferences: AdvocateContactPreferences;
   created_at: string;
   updated_at: string;
 };
+
+export type AdvocateEducation = { institution: string; degree: string; year?: number | null };
+
+export type AdvocateAvailability = {
+  days_of_week: string[];
+  time_slots: string[];
+  lead_time_days?: number | null;
+};
+
+export type AdvocateNotableCase = {
+  title?: string;
+  court?: string;
+  year?: number;
+  outcome?: string;
+};
+
+export type AdvocateContactPreferences = { email: boolean; phone: boolean; in_app: boolean };
 
 export type AdvocateDirectoryItem = {
   id: string;
@@ -2146,6 +2194,24 @@ function toNumberOrNull(value: unknown): number | null {
   return typeof value === "number" ? value : null;
 }
 
+function normalizeAvailability(value: unknown): AdvocateAvailability {
+  const raw = (value ?? {}) as Record<string, unknown>;
+  return {
+    days_of_week: toStringArray(raw.days_of_week),
+    time_slots: toStringArray(raw.time_slots),
+    lead_time_days: toNumberOrNull(raw.lead_time_days),
+  };
+}
+
+function normalizeContactPreferences(value: unknown): AdvocateContactPreferences {
+  const raw = (value ?? {}) as Record<string, unknown>;
+  return {
+    email: raw.email !== false,
+    phone: raw.phone === true,
+    in_app: raw.in_app !== false,
+  };
+}
+
 function normalizeAdvocateItem(raw: unknown): AdvocateDirectoryItem {
   const item = (raw ?? {}) as Record<string, unknown>;
   const existingProfile =
@@ -2178,6 +2244,13 @@ function normalizeAdvocateItem(raw: unknown): AdvocateDirectoryItem {
     ratings_count: typeof source.ratings_count === "number" ? source.ratings_count : 0,
     consultation_fee_min_inr: toNumberOrNull(source.consultation_fee_min_inr),
     consultation_fee_max_inr: toNumberOrNull(source.consultation_fee_max_inr),
+    office_address: toNullableString(source.office_address),
+    education: Array.isArray(source.education) ? (source.education as AdvocateEducation[]) : [],
+    availability: normalizeAvailability(source.availability),
+    notable_cases: Array.isArray(source.notable_cases)
+      ? (source.notable_cases as AdvocateNotableCase[])
+      : [],
+    contact_preferences: normalizeContactPreferences(source.contact_preferences),
     created_at: toStringValue(source.created_at),
     updated_at: toStringValue(source.updated_at),
   };
@@ -2223,7 +2296,8 @@ export type AdvocateUpdateRequest = {
   consultation_fee_min_inr?: number;
   consultation_fee_max_inr?: number;
   availability?: Record<string, unknown>;
-  contact_preferences?: Record<string, unknown>;
+  contact_preferences?: Partial<AdvocateContactPreferences>;
+  office_address?: string;
 };
 
 export async function listAdvocatesDirectory(
@@ -2364,6 +2438,63 @@ export async function unclaimAdvocateCase(
     method: "DELETE",
     headers: { "content-type": "application/json" },
   });
+}
+
+// ──── Case clients ────
+
+export type CaseClient = {
+  document_id: string;
+  citizen_user_id: string;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  added_by_user_id: string | null;
+  created_at: string;
+};
+
+export type CaseClientsData = {
+  document_id: string;
+  total: number;
+  items: CaseClient[];
+};
+
+export type CaseClientAddPayload = {
+  email: string;
+  full_name?: string;
+  phone?: string;
+};
+
+export type CaseClientAddData = {
+  item: CaseClient;
+  account_created: boolean;
+  temporary_password: string | null;
+};
+
+export async function listCaseClients(documentId: string): Promise<ApiResult<CaseClientsData>> {
+  return apiGet<CaseClientsData>(`/cases/${encodeURIComponent(documentId)}/clients`);
+}
+
+export async function addCaseClient(
+  documentId: string,
+  payload: CaseClientAddPayload,
+): Promise<ApiResult<CaseClientAddData>> {
+  return apiPostJson<CaseClientAddPayload, CaseClientAddData>(
+    `/cases/${encodeURIComponent(documentId)}/clients`,
+    payload,
+  );
+}
+
+export async function removeCaseClient(
+  documentId: string,
+  citizenUserId: string,
+): Promise<ApiResult<{ document_id: string; citizen_user_id: string }>> {
+  return requestApi<{ document_id: string; citizen_user_id: string }>(
+    `/cases/${encodeURIComponent(documentId)}/clients/${encodeURIComponent(citizenUserId)}`,
+    {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+    },
+  );
 }
 
 export async function verifyAdvocateCase(

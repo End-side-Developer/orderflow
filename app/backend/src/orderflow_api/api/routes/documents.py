@@ -18,11 +18,19 @@ from fastapi import (
 from pydantic import ValidationError
 
 from orderflow_api.api import user_persistence
-from orderflow_api.api.dependencies.auth import require_permission
+from orderflow_api.api.dependencies.auth import (
+    get_current_user,
+    is_demo_user,
+    permission_denied,
+    require_case_read,
+    require_permission,
+    require_role,
+    user_has_permission,
+)
 from orderflow_api.api.response import success
-from orderflow_api.core.auth.permissions import Permission
+from orderflow_api.core.auth.permissions import Permission, Role
 from orderflow_api.api.indian_ecourts_lookup import lookup_indian_ecourts_prefill
-from orderflow_api.api.extraction_engine import decode_document_text
+from orderflow_api.api.extraction_engine import sample_document_text
 from orderflow_api.api.ai_extraction import extract_case_flow
 from orderflow_api.api.intake_adapter import build_indian_ecourts_document_payload
 from orderflow_api.api.page_summary_engine import infer_advocate_specialization_from_signals
@@ -66,6 +74,7 @@ from orderflow_api.schemas.documents import (
     IndianECourtsLookupRequest,
 )
 from orderflow_api.schemas.advocates import ADVOCATE_SPECIALIZATIONS
+from orderflow_api.schemas.users import UserRecord
 
 import io
 from pypdf import PdfReader
@@ -91,13 +100,22 @@ async def create_document_route(
 @router.get("/documents", response_model=DocumentsListEnvelope)
 async def list_documents_route(
     request: Request,
-    _user=Depends(require_permission(Permission.CASE_READ)),
+    _user: UserRecord = Depends(get_current_user),
 ) -> dict[str, object]:
     request_id = getattr(request.state, "request_id", None)
+    can_read_all = user_has_permission(_user, Permission.CASE_READ)
+    if not can_read_all and _user.role != Role.CITIZEN.value:
+        raise permission_denied(_user, Permission.CASE_READ)
+
     if _use_stub_repository():
         documents = ensure_demo_documents()
     else:
         documents = list_all_persisted_documents()
+
+    if not can_read_all:
+        # Citizens see only the cases their advocate added them to.
+        client_document_ids = set(user_persistence.list_client_document_ids(_user.id))
+        documents = [document for document in documents if document.id in client_document_ids]
     return success(
         data={
             "total": len(documents),
@@ -110,7 +128,7 @@ async def list_documents_route(
 @router.delete("/documents")
 async def delete_all_documents_route(
     request: Request,
-    _user=Depends(require_permission(Permission.DOCUMENT_UPLOAD)),
+    _user=Depends(require_role(Role.GOVERNMENT)),
 ) -> dict[str, object]:
     request_id = getattr(request.state, "request_id", None)
     if _use_stub_repository():
@@ -128,7 +146,7 @@ async def delete_all_documents_route(
 async def get_document_route(
     request: Request,
     document_id: UUID,
-    _user=Depends(require_permission(Permission.CASE_READ)),
+    _user=Depends(require_case_read),
 ) -> dict[str, object]:
     document = get_document(document_id)
     if document is None:
@@ -182,7 +200,7 @@ async def delete_document_route(
 async def download_document_route(
     request: Request,
     document_id: UUID,
-    _user=Depends(require_permission(Permission.CASE_READ)),
+    _user=Depends(require_case_read),
 ) -> Response:
     document = get_document(document_id)
     if document is None:
@@ -218,7 +236,7 @@ async def list_document_advocates_route(
     status_filter: str | None = Query(default=None, alias="status", pattern="^(claimed|verified)$"),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
-    _user=Depends(require_permission(Permission.CASE_READ)),
+    _user=Depends(require_case_read),
 ) -> dict[str, object]:
     document = get_document(document_id)
     if document is None:
@@ -244,7 +262,7 @@ async def list_document_advocates_route(
 async def document_advocate_recommendations_route(
     request: Request,
     document_id: UUID,
-    _user=Depends(require_permission(Permission.CASE_READ)),
+    _user=Depends(require_case_read),
 ) -> dict[str, object]:
     document = get_document(document_id)
     if document is None:
@@ -294,7 +312,7 @@ async def document_advocate_recommendations_route(
 async def get_document_case_flow_route(
     request: Request,
     document_id: UUID,
-    _user=Depends(require_permission(Permission.CASE_READ)),
+    _user=Depends(require_case_read),
 ) -> dict[str, object]:
     document = get_document(document_id)
     persisted_document = False
@@ -434,6 +452,7 @@ async def upload_document_route(
             source_file_type=file.content_type,
             payload=payload,
             metadata=metadata_dict,
+            created_by_user_id=_case_creator_id(_user),
         )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Upload persistence failed: {exc}") from exc
@@ -571,6 +590,7 @@ async def intake_indian_ecourts_route(
             source_file_type=resolved_file_type,
             payload=payload,
             metadata=metadata,
+            created_by_user_id=_case_creator_id(_user),
         )
     except Exception as exc:
         raise HTTPException(
@@ -580,6 +600,10 @@ async def intake_indian_ecourts_route(
 
     request_id = getattr(request.state, "request_id", None)
     return success(data=document, request_id=request_id, message="indian_ecourts_document_ingested")
+
+
+def _case_creator_id(user: UserRecord) -> UUID | None:
+    return None if is_demo_user(user) else user.id
 
 
 def _parse_metadata(metadata: str | None) -> dict[str, object] | None:
@@ -741,10 +765,11 @@ def _build_language_metadata(
             ),
         )
 
-    try:
-        raw_text = decode_document_text(payload, source_file_type, source_file_name)
-    except ValueError:
-        # If text decoding is not possible at upload time, preserve override or default to English.
+    # Sample embedded text only: full decoding runs Docling OCR on scanned PDFs, which
+    # took ~30s and outlasted the frontend proxy timeout, failing the upload.
+    raw_text = sample_document_text(payload, source_file_type, source_file_name)
+    if not raw_text:
+        # No readable text at upload time (e.g. scanned PDF): keep override or default to English.
         return {
             "source_language": override_code or "en",
             "auto_detected_language": None,

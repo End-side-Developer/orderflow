@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 import orderflow_api.api.user_persistence as user_persistence
 from orderflow_api.main import app
-from orderflow_api.schemas.advocates import AdvocateProfileRecord
+from orderflow_api.schemas.advocates import AdvocateProfileRecord, ContactPreferences
 from tests.conftest import bearer, make_user
 
 _BASE = "/api/v1/advocates"
@@ -135,6 +135,26 @@ def test_get_verified_advocate_returns_200(
     )
     resp = _client.get(f"{_BASE}/{_ADVOCATE_ID}")
     assert resp.status_code == 200
+
+
+def test_public_profile_shows_only_opted_in_contact(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile = _make_advocate_profile(verification_status="verified").model_copy(
+        update={
+            "email": "adv@example.com",
+            "phone": "+91 90000 00000",
+            "office_address": "Chamber 1, Court Complex",
+            "contact_preferences": ContactPreferences(email=True, phone=False),
+        }
+    )
+    monkeypatch.setattr(user_persistence, "get_advocate_profile", MagicMock(return_value=profile))
+
+    data = _client.get(f"{_BASE}/{_ADVOCATE_ID}").json()["data"]
+
+    assert data["email"] == "adv@example.com"
+    assert data["phone"] is None
+    assert data["office_address"] == "Chamber 1, Court Complex"
 
 
 def test_get_pending_advocate_returns_404(

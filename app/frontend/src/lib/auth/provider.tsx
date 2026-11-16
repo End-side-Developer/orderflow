@@ -9,13 +9,15 @@ import { useAuthStore } from "./store";
 
 // Routes that should NOT trigger a logout-redirect (we are already on the
 // login surface, or on a public page that does not need a session).
-const NO_REDIRECT_PATHS = ["/login", "/register", "/public", "/"];
+const NO_REDIRECT_PATHS = ["/login", "/register", "/public", "/advocates", "/"];
 
 function shouldRedirectOnLogout(pathname: string): boolean {
   if (NO_REDIRECT_PATHS.includes(pathname)) return false;
   if (pathname.startsWith("/login/")) return false;
   if (pathname.startsWith("/register/")) return false;
   if (pathname.startsWith("/public/")) return false;
+  // Verified advocate directory and profiles are public.
+  if (pathname.startsWith("/advocates/")) return false;
   // The root path is public in this app
   if (pathname === "/") return false;
   return true;

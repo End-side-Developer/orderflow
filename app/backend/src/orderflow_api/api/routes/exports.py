@@ -13,7 +13,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 
-from orderflow_api.api.dependencies.auth import require_permission
+from orderflow_api.api.dependencies.auth import require_case_read, require_permission
 from orderflow_api.api.document_persistence import get_persisted_document
 from orderflow_api.api.extraction_persistence import list_persisted_obligations
 from orderflow_api.api.map_renderer import (
@@ -51,7 +51,7 @@ async def export_action_plan_route(
     document_id: UUID = Query(...),
     language: str = Query(default="en", min_length=2, max_length=8),
     format: Literal["markdown", "json"] = Query(default="markdown"),
-    _user=Depends(require_permission(Permission.CASE_READ)),
+    _user=Depends(require_case_read),
 ):
     request_id = getattr(request.state, "request_id", None)
     normalized_language = _normalize_language_code(language)

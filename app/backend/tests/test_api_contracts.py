@@ -1290,6 +1290,7 @@ def test_upload_document_contract(monkeypatch) -> None:
         source_file_type: str | None,
         payload: bytes,
         metadata: dict[str, object] | None,
+        created_by_user_id: object = None,
     ) -> DocumentRecord:
         return DocumentRecord(
             id=uuid4(),
@@ -1330,6 +1331,7 @@ def test_intake_indian_ecourts_contract_with_ccms_and_cis(monkeypatch) -> None:
         source_file_type: str | None,
         payload: bytes,
         metadata: dict[str, object] | None,
+        created_by_user_id: object = None,
     ) -> DocumentRecord:
         return DocumentRecord(
             id=uuid4(),
@@ -1442,6 +1444,7 @@ def test_intake_indian_ecourts_contract_with_ccms_only(monkeypatch) -> None:
         source_file_type: str | None,
         payload: bytes,
         metadata: dict[str, object] | None,
+        created_by_user_id: object = None,
     ) -> DocumentRecord:
         return DocumentRecord(
             id=uuid4(),

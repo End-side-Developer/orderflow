@@ -6,6 +6,7 @@ from orderflow_api.api import user_persistence
 from orderflow_api.api.dependencies.auth import get_current_user
 from orderflow_api.api.response import success
 from orderflow_api.core.auth import service as auth_service
+from orderflow_api.core.auth.permissions import effective_permissions
 from orderflow_api.core.auth.tokens import TokenError, decode_refresh_token
 from orderflow_api.core.config import settings
 from orderflow_api.schemas.auth import (
@@ -75,6 +76,10 @@ def _clear_refresh_cookie(response: Response) -> None:
             domain=settings.orderflow_refresh_cookie_domain,
             path=_LEGACY_REFRESH_COOKIE_PATH,
         )
+
+
+def _permissions(user: UserRecord) -> list[str]:
+    return sorted(effective_permissions(user.role, user.status))
 
 
 @router.post(
@@ -183,6 +188,7 @@ async def login_route(
             "expires_in": auth_service.access_ttl_seconds(),
             "user": user,
             "advocate_profile": advocate_profile,
+            "permissions": _permissions(user),
         },
         request_id=request_id,
         message="logged_in",
@@ -250,6 +256,7 @@ async def refresh_route(
             "expires_in": auth_service.access_ttl_seconds(),
             "user": user,
             "advocate_profile": advocate_profile,
+            "permissions": _permissions(user),
         },
         request_id=request_id,
         message="token_refreshed",
@@ -289,7 +296,11 @@ async def me_route(
         user_persistence.get_advocate_profile(user.id) if user.role == "advocate" else None
     )
     return success(
-        data={"user": user, "advocate_profile": advocate_profile},
+        data={
+            "user": user,
+            "advocate_profile": advocate_profile,
+            "permissions": _permissions(user),
+        },
         request_id=request_id,
     )
 

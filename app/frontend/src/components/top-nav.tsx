@@ -7,7 +7,7 @@ import { LogOut, Settings, User } from "lucide-react";
 
 import { ROUTES, WORKFLOW_STAGES, visibleRoutes } from "@/lib/labels";
 import { useAuthStore } from "@/lib/auth/store";
-import { ROLE_LABELS } from "@/lib/auth/permissions";
+import { ROLE_LABELS, userHasPermission } from "@/lib/auth/permissions";
 import { logoutUser } from "@/lib/api/client";
 import { Badge } from "@/components/ui/badge";
 import { InfoHint } from "@/components/info-hint";
@@ -53,13 +53,14 @@ export function TopNav() {
   const user = status === "authed" ? storedUser : null;
 
   // Demo mode (no user): show the original workflow routes (no dashboard/admin).
-  // Logged in: filter by the user's role so each role sees only their routes.
+  // Logged in: only the routes the user has permission for.
   const displayRoutes = useMemo(() => {
     if (!user) {
       return ROUTES.filter((r) => r.key !== "dashboard" && r.key !== "admin");
     }
-    return visibleRoutes(user.role);
+    return visibleRoutes(user);
   }, [user]);
+  const canReadCases = !user || userHasPermission(user, "case_read");
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -170,14 +171,16 @@ export function TopNav() {
             })}
           </ol>
 
-          <div className="flex items-center gap-2 rounded-md border border-border bg-card px-3 py-1.5 text-xs">
-            <span className="font-semibold uppercase tracking-wide text-muted-foreground">
-              Document
-            </span>
-            <span className="font-mono text-foreground">
-              {currentDocumentId ? currentDocumentId.slice(0, 8) : "none"}
-            </span>
-          </div>
+          {canReadCases && (
+            <div className="flex items-center gap-2 rounded-md border border-border bg-card px-3 py-1.5 text-xs">
+              <span className="font-semibold uppercase tracking-wide text-muted-foreground">
+                Document
+              </span>
+              <span className="font-mono text-foreground">
+                {currentDocumentId ? currentDocumentId.slice(0, 8) : "none"}
+              </span>
+            </div>
+          )}
 
           {/* User menu — shown when auth status is resolved */}
           {status !== "loading" &&
@@ -214,7 +217,7 @@ export function TopNav() {
                       Profile
                     </Link>
                   </DropdownMenuItem>
-                  {(user.role === "judge" || user.role === "government") && (
+                  {userHasPermission(user, "advocate_verify") && (
                     <DropdownMenuItem asChild>
                       <Link href="/admin/verifications" className="flex items-center gap-2">
                         <Settings className="h-4 w-4" />

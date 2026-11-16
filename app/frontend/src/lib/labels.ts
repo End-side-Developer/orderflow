@@ -1,4 +1,5 @@
-import type { UserRole } from "@/lib/auth/permissions";
+import { type Permission, userHasPermission } from "@/lib/auth/permissions";
+import type { UserSummary } from "@/lib/auth/store";
 
 export type RouteKey =
   | "overview"
@@ -20,8 +21,8 @@ export interface RouteDescriptor {
   description: string;
   inWorkflow: boolean;
   workflowIndex: number | null;
-  /** Roles that can see this nav item. Undefined = visible to all (including anon/demo). */
-  requiredRoles?: UserRole[];
+  /** Permission needed to see this nav item. Undefined = visible to all (including anon/demo). */
+  requiredPermission?: Permission;
 }
 
 export const ROUTES: RouteDescriptor[] = [
@@ -34,6 +35,7 @@ export const ROUTES: RouteDescriptor[] = [
     description: "Workbench summary across all live cases.",
     inWorkflow: false,
     workflowIndex: null,
+    requiredPermission: "case_read",
   },
   {
     key: "intake",
@@ -44,7 +46,7 @@ export const ROUTES: RouteDescriptor[] = [
     description: "Upload a new judgment to start the workflow.",
     inWorkflow: false,
     workflowIndex: null,
-    requiredRoles: ["judge", "government"],
+    requiredPermission: "document_upload",
   },
   {
     key: "departments",
@@ -55,7 +57,7 @@ export const ROUTES: RouteDescriptor[] = [
     description: "Department health, ownership, and load.",
     inWorkflow: false,
     workflowIndex: null,
-    requiredRoles: ["judge", "government"],
+    requiredPermission: "case_read",
   },
   /* hide for not fully implemented
   {
@@ -81,7 +83,6 @@ export const ROUTES: RouteDescriptor[] = [
     description: "Role-aware personal dashboard.",
     inWorkflow: false,
     workflowIndex: null,
-    requiredRoles: ["citizen", "advocate", "judge", "government"],
   },
   {
     key: "admin",
@@ -92,7 +93,7 @@ export const ROUTES: RouteDescriptor[] = [
     description: "Advocate verification queue and user management.",
     inWorkflow: false,
     workflowIndex: null,
-    requiredRoles: ["judge", "government"],
+    requiredPermission: "advocate_verify",
   },
   */
 ];
@@ -107,7 +108,9 @@ export const ROUTE_BY_KEY: Record<RouteKey, RouteDescriptor> = ROUTES.reduce(
 
 export const WORKFLOW_STAGES: RouteDescriptor[] = ROUTES.filter((route) => route.inWorkflow);
 
-/** Returns routes visible for the given role (or all non-restricted routes when role is null/demo). */
-export function visibleRoutes(role: UserRole | null): RouteDescriptor[] {
-  return ROUTES.filter((r) => !r.requiredRoles || (role && r.requiredRoles.includes(role)));
+/** Returns routes the user has permission to see. */
+export function visibleRoutes(user: UserSummary): RouteDescriptor[] {
+  return ROUTES.filter(
+    (r) => !r.requiredPermission || userHasPermission(user, r.requiredPermission),
+  );
 }

@@ -112,7 +112,14 @@ async def get_advocate_route(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "advocate_not_found", "message": "advocate not found"},
         )
-    return success(data=profile, request_id=request_id)
+    # Only publish the contact channels the advocate opted into.
+    public_profile = profile.model_copy(
+        update={
+            "email": profile.email if profile.contact_preferences.email else None,
+            "phone": profile.phone if profile.contact_preferences.phone else None,
+        }
+    )
+    return success(data=public_profile, request_id=request_id)
 
 
 @router.patch(
@@ -157,6 +164,7 @@ async def update_advocate_me_route(
             payload.contact_preferences.model_dump() if payload.contact_preferences else None
         ),
         registration_number=payload.registration_number,
+        office_address=payload.office_address,
     )
     if updated is None:
         raise HTTPException(

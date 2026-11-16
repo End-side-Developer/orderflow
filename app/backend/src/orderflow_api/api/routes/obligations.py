@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from orderflow_api.api.dependencies.auth import (
     audit_actor_from_request,
+    require_case_read,
     require_permission,
 )
 from orderflow_api.api.document_persistence import get_persisted_document
@@ -49,7 +50,7 @@ router = APIRouter(tags=["obligations"])
 async def list_obligations_route(
     request: Request,
     document_id: UUID | None = Query(default=None),
-    _user=Depends(require_permission(Permission.CASE_READ)),
+    _user=Depends(require_case_read),
 ) -> dict[str, object]:
     items = _resolve_obligations(document_id)
     data = ObligationsListData(document_id=document_id, total=len(items), items=items)
@@ -63,7 +64,7 @@ async def list_clauses_route(
     document_id: UUID = Query(...),
     page_number: int | None = Query(default=None, ge=1),
     clause_span: str | None = Query(default=None, min_length=1, max_length=80),
-    _user=Depends(require_permission(Permission.CASE_READ)),
+    _user=Depends(require_case_read),
 ) -> dict[str, object]:
     items = _resolve_clauses(
         document_id=document_id,
@@ -181,7 +182,7 @@ def _obligation_issued_date(obligation):
 async def list_escalations_route(
     request: Request,
     document_id: UUID = Query(...),
-    _user=Depends(require_permission(Permission.CASE_READ)),
+    _user=Depends(require_case_read),
 ) -> dict[str, object]:
     obligations = _resolve_obligations(document_id)
 

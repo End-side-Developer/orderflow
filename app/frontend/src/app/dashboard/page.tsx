@@ -17,12 +17,12 @@ import {
   Users,
 } from "lucide-react";
 
-import type { WorkbenchOverviewData } from "@/lib/api/client";
-import { getWorkbenchOverview } from "@/lib/api/client";
+import type { DocumentRecord, WorkbenchOverviewData } from "@/lib/api/client";
+import { getWorkbenchOverview, listDocuments } from "@/lib/api/client";
 import { QuickActionCard } from "@/components/dashboard/quick-action-card";
 import { FeaturedAdvocates } from "@/components/dashboard/featured-advocates";
 import { useAuthStore } from "@/lib/auth/store";
-import { ROLE_LABELS } from "@/lib/auth/permissions";
+import { ROLE_LABELS, userHasPermission } from "@/lib/auth/permissions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -85,6 +85,7 @@ export default function DashboardPage() {
 
   const [overview, setOverview] = useState<WorkbenchOverviewData | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(false);
+  const [myCases, setMyCases] = useState<DocumentRecord[] | null>(null);
 
   useEffect(() => {
     if (status === "anon") {
@@ -94,13 +95,16 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (!user) return;
-    if (user.role === "judge" || user.role === "government" || user.role === "advocate") {
+    if (userHasPermission(user, "case_read")) {
       setLoadingOverview(true);
       getWorkbenchOverview()
         .then((r) => {
           if (r.ok) setOverview(r.data);
         })
         .finally(() => setLoadingOverview(false));
+    } else if (user.role === "citizen") {
+      // Only the cases an advocate has added this citizen to as a client.
+      listDocuments().then((r) => setMyCases(r.ok ? r.data.items : []));
     }
   }, [user]);
 
@@ -112,6 +116,9 @@ export default function DashboardPage() {
   }
 
   const displayName = user.full_name?.trim() || user.email.split("@")[0];
+  const canWorkCases = userHasPermission(user, "case_read");
+  const canVerifyAdvocates = userHasPermission(user, "advocate_verify");
+  const awaitingVerification = user.role === "advocate" && !canWorkCases;
 
   const kpis: Kpi[] | null = overview
     ? [
@@ -195,18 +202,61 @@ export default function DashboardPage() {
                   Your cases
                 </CardTitle>
                 <CardDescription>
-                  View public obligations and case status linked to your matters.
+                  Cases your advocate has shared with you, plus public obligations.
                 </CardDescription>
               </CardHeader>
-              <CardContent>
-                <Button asChild variant="outline">
-                  <Link href="/public">View public obligations</Link>
-                </Button>
+              <CardContent className="flex flex-col gap-4">
+                {myCases === null ? (
+                  <div className="flex flex-col gap-2">
+                    <Skeleton className="h-10 w-full" />
+                    <Skeleton className="h-10 w-full" />
+                  </div>
+                ) : myCases.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No cases yet. Once your advocate adds you to a case, it will appear here.
+                  </p>
+                ) : (
+                  <ul className="flex flex-col divide-y divide-border rounded-md border border-border">
+                    {myCases.map((doc) => (
+                      <li key={doc.id}>
+                        <Link
+                          href={`/case/${encodeURIComponent(doc.id)}`}
+                          className="flex items-center justify-between gap-3 px-4 py-3 text-sm hover:bg-muted"
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                            <span className="truncate font-medium">{doc.source_file_name}</span>
+                          </span>
+                          <span className="shrink-0 text-xs text-muted-foreground">
+                            {new Date(doc.created_at).toLocaleDateString()}
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div>
+                  <Button asChild variant="outline">
+                    <Link href="/public">View public obligations</Link>
+                  </Button>
+                </div>
               </CardContent>
             </Card>
           </section>
           <FeaturedAdvocates />
         </div>
+      )}
+
+      {awaitingVerification && (
+        <Card className="border-warn/40 bg-warn/5">
+          <CardContent className="flex items-start gap-3 p-5 text-sm">
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
+            <p>
+              Your advocate account is awaiting verification. Case tools (upload, AI analysis,
+              review, and adding clients) unlock once a judge approves your registration.
+            </p>
+          </CardContent>
+        </Card>
       )}
 
       {/* Advocate dashboard */}
@@ -231,22 +281,6 @@ export default function DashboardPage() {
           <Card className="card-interactive">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <span className="icon-chip icon-chip-accent">
-                  <FileText className="h-4 w-4" />
-                </span>
-                Read documents <InfoHint glossaryKey="analyze" />
-              </CardTitle>
-              <CardDescription>Access document summaries and obligations.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Button asChild variant="outline">
-                <Link href="/document-summary">Analyze documents</Link>
-              </Button>
-            </CardContent>
-          </Card>
-          <Card className="card-interactive">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
                 <span className="icon-chip icon-chip-good">
                   <Users className="h-4 w-4" />
                 </span>
@@ -263,8 +297,8 @@ export default function DashboardPage() {
         </section>
       )}
 
-      {/* Judge / Government dashboard */}
-      {(user.role === "judge" || user.role === "government") && (
+      {/* Case work: verified advocates, judges and government */}
+      {canWorkCases && (
         <>
           <section className="space-y-3">
             <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
@@ -335,22 +369,24 @@ export default function DashboardPage() {
                   </Button>
                 </CardContent>
               </Card>
-              <Card className="card-interactive">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <span className="icon-chip icon-chip-good">
-                      <ShieldCheck className="h-4 w-4" />
-                    </span>
-                    Advocate approvals <InfoHint glossaryKey="verifications" />
-                  </CardTitle>
-                  <CardDescription>Review pending advocate registrations.</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <Button asChild variant="outline">
-                    <Link href="/admin/verifications">Review queue</Link>
-                  </Button>
-                </CardContent>
-              </Card>
+              {canVerifyAdvocates && (
+                <Card className="card-interactive">
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <span className="icon-chip icon-chip-good">
+                        <ShieldCheck className="h-4 w-4" />
+                      </span>
+                      Advocate approvals <InfoHint glossaryKey="verifications" />
+                    </CardTitle>
+                    <CardDescription>Review pending advocate registrations.</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <Button asChild variant="outline">
+                      <Link href="/admin/verifications">Review queue</Link>
+                    </Button>
+                  </CardContent>
+                </Card>
+              )}
             </div>
           </section>
         </>

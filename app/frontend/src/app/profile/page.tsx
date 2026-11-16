@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import type { AuthUserRecord, AdvocateDirectoryItem } from "@/lib/api/client";
-import { getMe, getAdvocate, updateUser } from "@/lib/api/client";
+import { getMe, updateUser } from "@/lib/api/client";
+import { AdvocatePublicContactCard } from "@/components/profile/advocate-public-contact-card";
 import { useAuthStore } from "@/lib/auth/store";
 import { ROLE_LABELS } from "@/lib/auth/permissions";
 import { Alert } from "@/components/ui/alert";
@@ -42,14 +43,13 @@ export default function ProfilePage() {
       try {
         const meResult = await getMe();
         if (meResult.ok) {
-          setUserRecord(meResult.data);
-          setFullName(meResult.data.full_name ?? "");
-          setPhone(meResult.data.phone ?? "");
-
-          if (meResult.data.role === "advocate") {
-            const advResult = await getAdvocate(meResult.data.id);
-            if (advResult.ok) setAdvocateProfile(advResult.data);
-          }
+          const me = meResult.data.user;
+          setUserRecord(me);
+          setFullName(me.full_name ?? "");
+          setPhone(me.phone ?? "");
+          // From /auth/me rather than the public profile, so pending
+          // advocates (not yet listed publicly) still see their own profile.
+          setAdvocateProfile(meResult.data.advocate_profile);
         }
       } finally {
         setLoading(false);
@@ -220,6 +220,10 @@ export default function ProfilePage() {
             </div>
           </CardContent>
         </Card>
+      )}
+
+      {advocateProfile && (
+        <AdvocatePublicContactCard advocate={advocateProfile} onSaved={setAdvocateProfile} />
       )}
     </div>
   );

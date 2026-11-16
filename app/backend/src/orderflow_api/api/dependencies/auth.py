@@ -5,7 +5,12 @@ from uuid import UUID
 from fastapi import Depends, HTTPException, Request, status
 
 from orderflow_api.api import user_persistence
-from orderflow_api.core.auth.permissions import Permission, Role, has_permission
+from orderflow_api.core.auth.permissions import (
+    Permission,
+    Role,
+    effective_permissions,
+    has_permission,
+)
 from orderflow_api.core.auth.tokens import TokenError, decode_access_token
 from orderflow_api.core.config import settings
 from orderflow_api.schemas.users import UserRecord
@@ -121,6 +126,29 @@ def require_role(*roles: str | Role):
     return dependency
 
 
+def user_has_permission(user: UserRecord, permission: Permission) -> bool:
+    return permission in effective_permissions(user.role, user.status)
+
+
+def permission_denied(user: UserRecord, permission: Permission) -> HTTPException:
+    if has_permission(user.role, permission):
+        # The role grants it but the account state doesn't (pending advocate).
+        return HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "advocate_not_verified",
+                "message": "your advocate account is awaiting verification",
+            },
+        )
+    return HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail={
+            "code": "permission_denied",
+            "message": f"missing permission: {permission}",
+        },
+    )
+
+
 def require_permission(permission: Permission | str):
     perm = Permission(permission) if isinstance(permission, str) else permission
 
@@ -128,17 +156,37 @@ def require_permission(permission: Permission | str):
         request: Request,
         user: UserRecord = Depends(get_current_user),
     ) -> UserRecord:
-        if not has_permission(user.role, perm):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail={
-                    "code": "permission_denied",
-                    "message": f"missing permission: {perm}",
-                },
-            )
+        if not user_has_permission(user, perm):
+            raise permission_denied(user, perm)
         return user
 
     return dependency
+
+
+def require_case_read(
+    request: Request,
+    user: UserRecord = Depends(get_current_user),
+) -> UserRecord:
+    """
+    For routes scoped to one case via a `document_id` path or query param.
+    CASE_READ holders see every case; citizens see only the cases an
+    advocate has added them to as a client.
+    """
+    if user_has_permission(user, Permission.CASE_READ):
+        return user
+    document_id = _request_document_id(request)
+    if (
+        user.role == Role.CITIZEN.value
+        and document_id is not None
+        and user_persistence.is_case_client(document_id=document_id, citizen_user_id=user.id)
+    ):
+        return user
+    raise permission_denied(user, Permission.CASE_READ)
+
+
+def is_demo_user(user: UserRecord) -> bool:
+    """The synthetic auth-disabled user has no `users` row to reference."""
+    return user.id == _DEMO_USER_ID
 
 
 def require_self_or_role(path_param: str, *roles: str | Role):
@@ -180,6 +228,16 @@ def audit_actor_from_request(request: Request) -> tuple[str, str | None]:
 _DEMO_USER_ID = UUID("00000000-0000-0000-0000-000000000001")
 
 
+def _request_document_id(request: Request) -> UUID | None:
+    raw = request.path_params.get("document_id") or request.query_params.get("document_id")
+    if not raw:
+        return None
+    try:
+        return UUID(str(raw))
+    except ValueError:
+        return None
+
+
 def _demo_user() -> UserRecord:
     from datetime import UTC, datetime
 
@@ -204,7 +262,11 @@ __all__ = [
     "audit_actor_from_request",
     "get_current_user",
     "get_current_user_optional",
+    "is_demo_user",
+    "permission_denied",
+    "require_case_read",
     "require_permission",
     "require_role",
     "require_self_or_role",
+    "user_has_permission",
 ]

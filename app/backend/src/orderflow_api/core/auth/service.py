@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+import secrets
 from uuid import UUID
 
 from orderflow_api.api import user_persistence
@@ -94,6 +95,7 @@ def register_citizen_or_advocate(
                 consultation_fee_max_inr=advocate_profile.consultation_fee_max_inr,
                 availability=advocate_profile.availability.model_dump(),
                 contact_preferences=advocate_profile.contact_preferences.model_dump(),
+                office_address=advocate_profile.office_address,
             )
         except user_persistence.BarCouncilIdAlreadyRegistered:
             # The user row was already inserted; surface as auth error so the
@@ -103,6 +105,32 @@ def register_citizen_or_advocate(
         advocate_record = user_persistence.get_advocate_profile(user.id)
 
     return user, advocate_record
+
+
+def create_client_account(
+    *,
+    email: str,
+    full_name: str,
+    phone: str | None,
+    preferred_language: str | None,
+    created_by_user_id: UUID,
+) -> tuple[UserRecord, str]:
+    """
+    Citizen account opened by an advocate for their client. Returns the
+    user and a one-time temporary password for the advocate to hand over.
+    """
+    temporary_password = secrets.token_urlsafe(9)
+    user = user_persistence.insert_user(
+        email=email,
+        password_hash=hash_password(temporary_password),
+        role="citizen",
+        status="active",
+        full_name=full_name,
+        phone=phone,
+        preferred_language=preferred_language or "en",
+        profile_metadata={"created_by_user_id": str(created_by_user_id)},
+    )
+    return user, temporary_password
 
 
 def authenticate(*, email: str, password: str) -> tuple[UserRecord, str]:

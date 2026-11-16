@@ -159,11 +159,31 @@ def test_flag_on_citizen_cannot_write_obligations(
     assert resp.status_code == 403
 
 
-def test_flag_on_advocate_cannot_write_obligations(
+def test_flag_on_advocate_can_write_obligations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Advocate lacks OBLIGATION_WRITE → 403 on PATCH /obligations/{id}."""
+    """Verified advocate has OBLIGATION_WRITE → proceeds past auth gate (404)."""
+    from orderflow_api.api.routes import obligations as obl_routes
+
     advocate = make_user(role="advocate")
+    monkeypatch.setattr(settings, "orderflow_auth_required", True)
+    monkeypatch.setattr(user_persistence, "get_user_by_id", MagicMock(return_value=advocate))
+    monkeypatch.setattr(obl_routes, "list_persisted_obligations", MagicMock(return_value=[]))
+    monkeypatch.setattr(obl_routes, "list_obligations", MagicMock(return_value=[]))
+
+    resp = _client.patch(
+        "/api/v1/obligations/00000000-0000-0000-0000-000000000001",
+        json={"review_state": "approved"},
+        headers=bearer(advocate),
+    )
+    assert resp.status_code == 404
+
+
+def test_flag_on_pending_advocate_cannot_write_obligations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Advocate awaiting verification → 403 advocate_not_verified."""
+    advocate = make_user(role="advocate", status="pending_verification")
     monkeypatch.setattr(settings, "orderflow_auth_required", True)
     monkeypatch.setattr(user_persistence, "get_user_by_id", MagicMock(return_value=advocate))
 
@@ -173,6 +193,7 @@ def test_flag_on_advocate_cannot_write_obligations(
         headers=bearer(advocate),
     )
     assert resp.status_code == 403
+    assert resp.json()["error"]["code"] == "advocate_not_verified"
 
 
 def test_flag_on_government_can_write_obligations(

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { AdvocateDirectoryItem } from "@/lib/api/client";
 import { listPendingAdvocates, verifyAdvocate, rejectAdvocate } from "@/lib/api/client";
 import { useAuthStore } from "@/lib/auth/store";
+import { userHasPermission } from "@/lib/auth/permissions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -57,10 +58,7 @@ export default function VerificationsPage() {
       return;
     }
     if (status !== "authed") return;
-    if (user && user.role !== "judge" && user.role !== "government") {
-      router.push("/dashboard");
-      return;
-    }
+    if (!userHasPermission(user, "advocate_verify")) return; // layout guard redirects
     void loadPending();
   }, [loadPending, router, status, user]);
 

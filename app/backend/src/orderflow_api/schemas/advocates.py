@@ -67,6 +67,7 @@ class AdvocateProfileBase(BaseModel):
     consultation_fee_max_inr: int | None = Field(default=None, ge=0)
     availability: Availability = Field(default_factory=Availability)
     contact_preferences: ContactPreferences = Field(default_factory=ContactPreferences)
+    office_address: str | None = Field(default=None, max_length=500)
 
 
 class AdvocateProfileRecord(AdvocateProfileBase):
@@ -74,6 +75,10 @@ class AdvocateProfileRecord(AdvocateProfileBase):
 
     user_id: UUID
     full_name: str
+    # Account contact details. The public profile route blanks whichever
+    # channel the advocate has not opted into via contact_preferences.
+    email: str | None = None
+    phone: str | None = None
     verification_status: VerificationStatus
     verified_at: datetime | None = None
     verified_by_user_id: UUID | None = None
@@ -116,6 +121,7 @@ class AdvocateProfileUpdateRequest(BaseModel):
     availability: Availability | None = None
     contact_preferences: ContactPreferences | None = None
     registration_number: str | None = Field(default=None, max_length=64)
+    office_address: str | None = Field(default=None, max_length=500)
 
 
 class AdvocateRejectRequest(BaseModel):

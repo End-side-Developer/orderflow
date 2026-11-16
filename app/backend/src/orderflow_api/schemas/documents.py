@@ -40,6 +40,7 @@ class DocumentRecord(BaseModel):
     auto_detected_language: SupportedLanguage | None = None
     language_confidence: float = 1.0
     translated_text_stored: bool = False
+    created_by_user_id: UUID | None = None
     created_at: datetime
     updated_at: datetime
 

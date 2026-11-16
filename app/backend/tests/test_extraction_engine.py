@@ -178,6 +178,40 @@ def test_decode_document_text_strips_nul_bytes_for_text_payload() -> None:
     assert "respondent shall submit" in parsed.lower()
 
 
+def test_sample_document_text_never_runs_docling(monkeypatch) -> None:
+    monkeypatch.setattr(
+        extraction_engine,
+        "_decode_pdf_with_docling",
+        lambda payload, source_file_name: pytest.fail("sampling must not run Docling/OCR"),
+    )
+
+    payload = (
+        b"%PDF-1.7\n"
+        b"1 0 obj\n"
+        b"(The respondent shall submit compliance affidavit within 7 days.)\n"
+        b"endobj\n"
+    )
+
+    sample = extraction_engine.sample_document_text(payload, "application/pdf", "judgment.pdf")
+
+    assert sample is not None
+    assert "respondent shall submit compliance affidavit" in sample.lower()
+
+
+def test_sample_document_text_returns_none_for_pdf_without_text(monkeypatch) -> None:
+    monkeypatch.setattr(
+        extraction_engine,
+        "_decode_pdf_with_docling",
+        lambda payload, source_file_name: pytest.fail("sampling must not run Docling/OCR"),
+    )
+    monkeypatch.setattr(
+        extraction_engine, "_decode_pdf_with_pypdf", lambda payload, max_pages=None: None
+    )
+    monkeypatch.setattr(extraction_engine, "_extract_binary_printable_text", lambda payload: None)
+
+    assert extraction_engine.sample_document_text(b"%PDF-1.7", "application/pdf", "scan.pdf") is None
+
+
 def test_decode_document_text_rejects_binary_like_pdf_payload(monkeypatch) -> None:
     monkeypatch.setattr(
         extraction_engine,

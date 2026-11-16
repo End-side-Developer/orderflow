@@ -55,6 +55,7 @@ function LoginForm() {
         full_name: result.data.user.full_name,
         role: result.data.user.role,
         status: result.data.user.status,
+        permissions: result.data.permissions,
       });
       router.push(redirect);
     } finally {

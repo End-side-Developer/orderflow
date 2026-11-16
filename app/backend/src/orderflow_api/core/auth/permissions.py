@@ -28,6 +28,8 @@ class Permission(StrEnum):
     DEPARTMENT_MANAGE = "department_manage"
     EXTRACTION_RUN = "extraction_run"
 
+    CASE_CLIENT_MANAGE = "case_client_manage"
+
     USER_MANAGE = "user_manage"
 
 
@@ -41,26 +43,42 @@ _CITIZEN_PERMS: frozenset[Permission] = frozenset(
     }
 )
 
-_ADVOCATE_PERMS: frozenset[Permission] = _CITIZEN_PERMS | frozenset(
+# Working a case end to end: upload, AI extraction, obligation review,
+# audit trail and department routing. Advocates and judges share it.
+_CASE_WORK_PERMS: frozenset[Permission] = frozenset(
     {
-        Permission.ADVOCATE_SELF_PROFILE_WRITE,
         Permission.CASE_READ,
+        Permission.DOCUMENT_UPLOAD,
+        Permission.EXTRACTION_RUN,
+        Permission.OBLIGATION_WRITE,
+        Permission.AUDIT_READ,
+        Permission.DEPARTMENT_MANAGE,
         Permission.INQUIRIES_READ,
     }
 )
 
-_JUDGE_PERMS: frozenset[Permission] = _ADVOCATE_PERMS | frozenset(
-    {
-        Permission.OBLIGATION_WRITE,
-        Permission.DOCUMENT_UPLOAD,
-        Permission.AUDIT_READ,
-        Permission.ADVOCATE_VERIFY,
-        Permission.DEPARTMENT_MANAGE,
-        Permission.EXTRACTION_RUN,
-    }
+_ADVOCATE_PERMS: frozenset[Permission] = (
+    _CITIZEN_PERMS
+    | _CASE_WORK_PERMS
+    | frozenset(
+        {
+            Permission.ADVOCATE_SELF_PROFILE_WRITE,
+            Permission.CASE_CLIENT_MANAGE,
+        }
+    )
+)
+
+_JUDGE_PERMS: frozenset[Permission] = (
+    _CITIZEN_PERMS | _CASE_WORK_PERMS | frozenset({Permission.ADVOCATE_VERIFY})
 )
 
 _GOVERNMENT_PERMS: frozenset[Permission] = _JUDGE_PERMS | frozenset({Permission.USER_MANAGE})
+
+# Advocates awaiting judge approval keep citizen access plus their own
+# profile; case work unlocks once verification moves the account to active.
+_PENDING_ADVOCATE_PERMS: frozenset[Permission] = _CITIZEN_PERMS | frozenset(
+    {Permission.ADVOCATE_SELF_PROFILE_WRITE}
+)
 
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
@@ -97,3 +115,11 @@ def role_permissions(role: Role | str) -> frozenset[Permission]:
 
 def has_permission(role: Role | str, permission: Permission) -> bool:
     return permission in role_permissions(role)
+
+
+def effective_permissions(role: Role | str, status: str) -> frozenset[Permission]:
+    """Role permissions narrowed by account state (unverified advocates)."""
+    permissions = role_permissions(role)
+    if str(role) == Role.ADVOCATE.value and status != "active":
+        return permissions & _PENDING_ADVOCATE_PERMS
+    return permissions
