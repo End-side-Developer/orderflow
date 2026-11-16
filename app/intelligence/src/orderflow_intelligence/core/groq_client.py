@@ -1,6 +1,13 @@
 from __future__ import annotations
 
+import logging
+import math
+import threading
+import time
+
 from orderflow_intelligence.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 class GroqError(ValueError):
@@ -77,6 +84,49 @@ def extract_groq_text(response: dict[str, object]) -> str:
     return "\n".join(text_chunks)
 
 
+def parse_groq_api_keys(raw: str | None) -> list[str]:
+    """Split ORDERFLOW_AI_GROQ_API_KEY into its keys (comma-separated, one per Groq org)."""
+    keys: list[str] = []
+    for part in (raw or "").split(","):
+        key = part.strip()
+        if key and key not in keys:
+            keys.append(key)
+    return keys
+
+
+class _GroqKeyPool:
+    """Round-robins Groq keys and rests a key/model pair after a 429.
+
+    Groq enforces limits per organization and per model, so extra keys only add
+    capacity when each belongs to a different org. State is per process.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._next_index = 0
+        self._rate_limited_until: dict[tuple[str, str], float] = {}
+
+    def keys_to_try(self, keys: list[str], model: str) -> list[str]:
+        """Keys in round-robin order, leaving out any still resting after a 429."""
+        with self._lock:
+            start = self._next_index % len(keys)
+            self._next_index += 1
+            now = time.monotonic()
+            rotated = keys[start:] + keys[:start]
+            return [k for k in rotated if self._rate_limited_until.get((k, model), 0.0) <= now]
+
+    def mark_rate_limited(self, key: str, model: str, seconds: int) -> None:
+        with self._lock:
+            self._rate_limited_until[(key, model)] = time.monotonic() + seconds
+
+    def seconds_until_available(self, keys: list[str], model: str) -> int:
+        with self._lock:
+            soonest = min(self._rate_limited_until.get((k, model), 0.0) for k in keys)
+            return max(1, math.ceil(soonest - time.monotonic()))
+
+
+_key_pool = _GroqKeyPool()
+
 def call_groq_json(
     *,
     api_key: str,
@@ -85,9 +135,61 @@ def call_groq_json(
     temperature: float,
     request_label: str,
 ) -> dict[str, object]:
+    """Call Groq, rotating across comma-separated org keys in ``api_key``.
+
+    A key that returns 429 is skipped for that model until its retry-after passes.
+    """
+    resolved_model = model or settings.orderflow_ai_default_model or "llama-3.3-70b-versatile"
+    keys = parse_groq_api_keys(api_key)
+    if not keys:
+        raise GroqAuthError(
+            f"No Groq API key configured for {request_label}. Set ORDERFLOW_AI_GROQ_API_KEY."
+        )
+
+    quota_error: GroqQuotaError | None = None
+    auth_error: GroqAuthError | None = None
+    for key in _key_pool.keys_to_try(keys, resolved_model):
+        try:
+            return _post_groq_chat(
+                api_key=key,
+                model=resolved_model,
+                prompt=prompt,
+                temperature=temperature,
+                request_label=request_label,
+            )
+        except GroqQuotaError as exc:
+            cooldown = exc.retry_after_seconds or GroqQuotaError.retry_after_seconds or 60
+            _key_pool.mark_rate_limited(key, resolved_model, cooldown)
+            logger.warning(
+                "Groq key ...%s hit its rate limit on %s; resting it for %ss.",
+                key[-4:],
+                resolved_model,
+                cooldown,
+            )
+            quota_error = exc
+        except GroqAuthError as exc:
+            logger.warning("Groq key ...%s was rejected (401/403); trying the next key.", key[-4:])
+            auth_error = exc
+
+    if auth_error is not None and quota_error is None:
+        raise auth_error
+    raise GroqQuotaError(
+        f"All {len(keys)} Groq API key(s) are rate-limited for {request_label}.",
+        retry_after_seconds=_key_pool.seconds_until_available(keys, resolved_model),
+        provider_detail=quota_error.provider_detail if quota_error else None,
+    ) from quota_error
+
+
+def _post_groq_chat(
+    *,
+    api_key: str,
+    model: str,
+    prompt: str,
+    temperature: float,
+    request_label: str,
+) -> dict[str, object]:
     import httpx
 
-    resolved_model = model or settings.orderflow_ai_default_model or "llama-3.3-70b-versatile"
     user_agent = (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
         "AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -104,7 +206,7 @@ def call_groq_json(
             response = client.post(
                 "https://api.groq.com/openai/v1/chat/completions",
                 json={
-                    "model": resolved_model,
+                    "model": model,
                     "response_format": {"type": "json_object"},
                     "temperature": temperature,
                     "messages": [{"role": "user", "content": prompt}],
@@ -120,8 +222,10 @@ def call_groq_json(
         retry_after = None
         if exc.response is not None:
             raw_retry_after = exc.response.headers.get("retry-after")
-            if raw_retry_after and raw_retry_after.isdigit():
-                retry_after = int(raw_retry_after)
+            try:
+                retry_after = math.ceil(float(raw_retry_after)) if raw_retry_after else None
+            except ValueError:
+                retry_after = None
         status_code = exc.response.status_code if exc.response is not None else 0
         if status_code == 429:
             raise GroqQuotaError(

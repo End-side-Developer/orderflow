@@ -513,47 +513,20 @@ def _call_gemini(*, prompt: str, selection: _AiSelection) -> str:
 
 
 def _call_groq(*, prompt: str, selection: _AiSelection) -> str:
-    # Use the official Groq SDK (httpx-based) with a custom User-Agent.
-    # Cloudflare bans default Python/urllib/httpx TLS/UA signatures at
-    # api.groq.com (error 1010).
-    try:
-        from groq import Groq
-        import httpx
-    except ImportError as exc:
-        raise ValueError("Groq SDK or httpx not installed. Run: pip install groq httpx") from exc
+    # Goes through the shared client so ORDERFLOW_AI_GROQ_API_KEY can hold several
+    # org keys that rotate on rate limits (it also sets the Cloudflare-safe User-Agent).
+    from orderflow_api.core.groq_client import call_groq_json, extract_groq_text
 
-    user_agent = (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/123.0.0.0 Safari/537.36"
-    )
-    client = Groq(
-        api_key=selection.api_key,
-        timeout=settings.orderflow_ai_timeout_seconds,
-        http_client=httpx.Client(
-            headers={"User-Agent": user_agent},
-        ),
-    )
-    completion = client.chat.completions.create(
+    response = call_groq_json(
+        api_key=selection.api_key or "",
         model=selection.model,
+        prompt=prompt,
         temperature=selection.temperature,
-        response_format={"type": "json_object"},
-        messages=[
-            {
-                "role": "system",
-                "content": (
-                    "You are a legal obligation extraction assistant. " "Return only valid JSON."
-                ),
-            },
-            {"role": "user", "content": prompt},
-        ],
+        request_label="obligation extraction",
+        system_prompt="You are a legal obligation extraction assistant. Return only valid JSON.",
     )
-
-    if not completion.choices:
-        raise ValueError("Groq response missing choices")
-
-    content = completion.choices[0].message.content
-    if not isinstance(content, str) or not content:
+    content = extract_groq_text(response)
+    if not content:
         raise ValueError("Groq response content is empty")
 
     return content
