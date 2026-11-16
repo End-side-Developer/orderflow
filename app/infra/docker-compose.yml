@@ -49,7 +49,7 @@ services:
           memory: 128M
 
   minio:
-    image: minio/minio:latest
+    image: cgr.dev/chainguard/minio:latest
     container_name: orderflow-minio
     command: server /data --console-address ":9001"
     environment:
@@ -61,7 +61,7 @@ services:
     volumes:
       - orderflow-minio-data:/data
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/9000'"]
       interval: 10s
       timeout: 5s
       retries: 8
@@ -75,7 +75,7 @@ services:
           memory: 256M
 
   minio-bootstrap:
-    image: minio/mc:latest
+    image: cgr.dev/chainguard/minio:latest
     container_name: orderflow-minio-bootstrap
     depends_on:
       minio:
@@ -88,6 +88,22 @@ services:
     volumes:
       - ./minio:/bootstrap:ro
     restart: "no"
+
+  temporal:
+    image: temporalio/auto-setup:1.25
+    container_name: orderflow-temporal
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB: postgres12
+      DB_PORT: 5432
+      POSTGRES_USER: ${ORDERFLOW_INFRA_POSTGRES_USER:-orderflow}
+      POSTGRES_PWD: ${ORDERFLOW_INFRA_POSTGRES_PASSWORD:-orderflow}
+      POSTGRES_SEEDS: postgres
+    ports:
+      - "7233:7233"
+      - "8233:8233"
 
   jaeger:
     image: jaegertracing/all-in-one:1.61.0

@@ -313,12 +313,19 @@ Restart the backend and worker after changing keys.
 
 ### B.6 Demo seed accounts
 
-The startup script automatically seeds three accounts:
+The startup script automatically seeds one account per role plus a populated advocate directory
+(verified advocates have public contact details, office address, education and availability):
 
 | Role                               | Email                                | Password         |
 | ---------------------------------- | ------------------------------------ | ---------------- |
 | Government reviewer (admin-ish)    | `gov.reviewer@orderflow.example`     | `Orderflow@123`  |
-| Advocate — already approved        | `adv.approved@orderflow.example`     | `Orderflow@123`  |
+| Judge                              | `judge.demo@orderflow.example`       | `Orderflow@123`  |
+| Citizen                            | `citizen.demo@orderflow.example`     | `Orderflow@123`  |
+| Advocate — approved (Delhi)        | `adv.approved@orderflow.example`     | `Orderflow@123`  |
+| Advocate — approved (Mumbai)       | `adv.criminal@orderflow.example`     | `Orderflow@123`  |
+| Advocate — approved (Chennai)      | `adv.tax@orderflow.example`          | `Orderflow@123`  |
+| Advocate — approved (Kolkata)      | `adv.ipr@orderflow.example`          | `Orderflow@123`  |
+| Advocate — approved (Jaipur)       | `adv.family@orderflow.example`       | `Orderflow@123`  |
 | Advocate — pending verification    | `adv.pending@orderflow.example`      | `Orderflow@123`  |
 
 Use the **government reviewer** for almost every test. The two advocate
